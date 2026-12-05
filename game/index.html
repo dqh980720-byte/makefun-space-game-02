@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HELIOFALL — Outrun a Dying Sun · 24 planets · 48 anomalies · 36 discoveries · 24 orders · 18 feats</title>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+<style>
+  :root {
+    --ink: #dfe9f2; --dim: #8aa0b8; --gold: #ffd27f; --cyan: #54d8ff;
+    --red: #ff5a2a; --green: #58d67a; --panel: rgba(6, 12, 24, 0.78);
+    --line: rgba(120, 170, 220, 0.35);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #04060f; }
+  body { font-family: Georgia, 'Times New Roman', serif; color: var(--ink); }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hidden { display: none !important; }
+
+  /* ---------- HUD ---------- */
+  #hud { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+  #topbar { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between;
+    align-items: flex-start; padding: 10px 14px; gap: 12px; }
+  #bars { width: 300px; }
+  .bar-row { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; }
+  .bar-label { width: 74px; font-size: 12px; letter-spacing: 1px; color: var(--dim); text-align: right; }
+  .bar-track { flex: 1; height: 12px; background: rgba(255,255,255,0.08); border: 1px solid var(--line); border-radius: 3px; overflow: hidden; }
+  .bar-fill { height: 100%; transition: width 0.2s; }
+  #bar-fuel { background: linear-gradient(90deg, #2f9e5f, #7fe7a8); }
+  #bar-hull { background: linear-gradient(90deg, #c98a2f, #ffd27f); }
+  #bar-shield { background: linear-gradient(90deg, #2f7fc9, #7fd4ff); }
+  #bar-bank { background: linear-gradient(90deg, #7a3fd4, #c58cff); }
+  .bar-fill.low { background: linear-gradient(90deg, #c22e00, #ff5a2a) !important; }
+  .bar-fill.mid { filter: saturate(0.7); }
+  .bar-num { width: 34px; font-size: 12px; color: var(--ink); }
+  #clockbox { text-align: center; }
+  #hud-sol { font-size: 22px; font-weight: bold; letter-spacing: 2px; color: var(--gold); }
+  #hud-clock { font-size: 13px; color: var(--dim); }
+  #hud-flare { font-size: 14px; font-weight: bold; color: var(--cyan); margin-top: 2px; }
+  #hud-flare.danger { color: var(--red); animation: blink 0.8s steps(2) infinite; }
+  #hud-storm { font-size: 12px; color: var(--dim); }
+  #hud-storm.danger { color: var(--red); font-weight: bold; }
+  @keyframes blink { 50% { opacity: 0.35; } }
+  #wallet { text-align: right; width: 300px; }
+  #hud-credits { font-size: 22px; font-weight: bold; color: var(--gold); }
+  #hud-cargo { font-size: 12px; color: var(--dim); margin-top: 2px; }
+
+  #hud-log { position: absolute; left: 14px; top: 128px; width: 330px; max-height: 260px; overflow: hidden;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 13px; }
+  .log-title { font-size: 11px; letter-spacing: 2px; color: var(--dim); margin-bottom: 5px; }
+  .log-line { margin-bottom: 4px; line-height: 1.35; }
+  .log-sol { color: var(--dim); font-size: 11px; }
+  .log-discovery { color: #e8b8ff; } .log-survey { color: #9fd8ff; }
+  .log-feat { color: var(--gold); font-weight: bold; } .log-fail { color: #ff8a6a; }
+  .log-order { color: #a8e8b8; } .log-info { color: var(--ink); }
+
+  #hud-card { position: absolute; right: 14px; top: 128px; width: 300px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px; font-size: 13px; }
+  .card-title { font-size: 19px; font-weight: bold; color: #fff; }
+  .card-sub { font-size: 12px; color: var(--cyan); margin: 2px 0 6px; }
+  .card-line { margin-bottom: 3px; line-height: 1.35; }
+  .card-flavour { font-style: italic; color: var(--dim); margin-top: 6px; font-size: 12px; }
+  .card-dist { color: var(--gold); margin-top: 5px; font-size: 12px; }
+  .card-action { margin-top: 7px; font-weight: bold; color: #fff; background: rgba(84,216,255,0.16);
+    border: 1px solid var(--cyan); border-radius: 4px; padding: 4px 6px; }
+
+  #hud-banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); text-align: center;
+    opacity: 0; transition: opacity 0.25s; pointer-events: none; max-width: 760px; }
+  #hud-banner.show { opacity: 1; }
+  #hud-banner-title { font-size: 30px; font-weight: bold; letter-spacing: 2px; color: #fff;
+    text-shadow: 0 2px 14px rgba(0,0,0,0.9), 0 0 26px rgba(84,216,255,0.45); }
+  #hud-banner.slingshot #hud-banner-title { color: #c58cff; text-shadow: 0 2px 14px rgba(0,0,0,0.9), 0 0 26px rgba(197,140,255,0.6); }
+  #hud-banner.danger #hud-banner-title { color: #ff6a3a; }
+  #hud-banner.discovery #hud-banner-title { color: #e8b8ff; }
+  #hud-banner.feat #hud-banner-title, #hud-banner.exodus #hud-banner-title { color: var(--gold); }
+  #hud-banner-sub { font-size: 15px; color: var(--ink); text-shadow: 0 1px 8px #000; margin-top: 4px; }
+
+  #hud-scan { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: 420px; }
+  #hud-scan-bar { height: 10px; background: var(--cyan); border-radius: 3px; transition: width 0.1s; }
+  #hud-scan-text { text-align: center; font-size: 13px; letter-spacing: 1px; margin-top: 4px; color: #fff; text-shadow: 0 1px 6px #000; }
+
+  #hud-strip { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font-size: 12px;
+    letter-spacing: 1px; color: #cfe0f2; background: linear-gradient(180deg, transparent, rgba(4,8,18,0.85));
+    padding: 26px 10px 8px; }
+  #hud-hint { position: absolute; left: 0; right: 0; bottom: 34px; text-align: center; font-size: 13px;
+    color: var(--gold); text-shadow: 0 1px 6px #000; }
+
+  /* ---------- overlays ---------- */
+  .screen { position: fixed; inset: 0; z-index: 10; display: flex; align-items: center; justify-content: center;
+    background: rgba(3, 6, 14, 0.72); }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 26px 30px;
+    max-width: 880px; width: 92%; max-height: 88vh; overflow-y: auto; box-shadow: 0 12px 60px rgba(0,0,0,0.6); }
+  .panel h1 { font-size: 44px; letter-spacing: 4px; color: #fff; text-align: center; }
+  .panel h1 .sun { color: var(--gold); }
+  .panel h2 { font-size: 26px; letter-spacing: 2px; color: #fff; margin-bottom: 8px; }
+  .panel h3 { font-size: 16px; letter-spacing: 1px; color: var(--cyan); margin: 16px 0 6px; }
+  .tagline { text-align: center; font-style: italic; color: var(--dim); margin: 6px 0 12px; font-size: 15px; }
+  .numbers { text-align: center; color: var(--gold); font-size: 14px; letter-spacing: 1px; margin-bottom: 14px; line-height: 1.6; }
+  .systems { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 18px; font-size: 13px; color: var(--ink); margin: 10px 0 16px; }
+  .systems div::before { content: "◆ "; color: var(--cyan); }
+  .btn-row { text-align: center; margin-top: 14px; }
+  button { pointer-events: auto; cursor: pointer; font-family: Georgia, serif; font-size: 15px; font-weight: bold;
+    letter-spacing: 1px; color: #06101f; background: var(--gold); border: none; border-radius: 5px; padding: 10px 20px; margin: 3px; }
+  button:hover { background: #ffe1a0; }
+  button.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+  button.ghost:hover { border-color: var(--cyan); color: #fff; }
+  .keys { font-size: 13px; line-height: 1.7; color: var(--ink); }
+  .keys b { color: var(--gold); }
+  #chart-canvas { display: block; margin: 0 auto; border: 1px solid var(--line); border-radius: 6px; background: #04081a; max-width: 100%; }
+  .atlas-table, .dock-table { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  .atlas-table th, .atlas-table td, .dock-table th, .dock-table td { border: 1px solid rgba(120,170,220,0.2); padding: 4px 6px; text-align: left; }
+  .atlas-table th { color: var(--cyan); letter-spacing: 1px; }
+  .atlas-table tr.lost td { color: #8a6a5a; text-decoration: line-through; }
+  .disc-list, .anom-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; font-size: 12.5px; }
+  .disc { background: rgba(255,255,255,0.04); border: 1px solid rgba(120,170,220,0.18); border-radius: 5px; padding: 6px 8px; }
+  .disc.found { border-color: rgba(197,140,255,0.6); }
+  .disc span { display: block; color: var(--dim); font-size: 12px; margin-top: 2px; }
+  .anom { font-size: 12.5px; }
+  .anom.found { color: #c58cff; }
+  .atlas-sub, .report-sub, .dock-desc { color: var(--dim); font-size: 13px; margin-top: 4px; }
+  .report-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 14px 0; }
+  .report-grid div { background: rgba(255,255,255,0.05); border: 1px solid rgba(120,170,220,0.2); border-radius: 6px; padding: 10px 6px; text-align: center; }
+  .report-grid b { display: block; font-size: 22px; color: var(--gold); }
+  .report-grid span { font-size: 11px; color: var(--dim); letter-spacing: 1px; }
+  .feat { font-size: 13px; color: var(--gold); margin: 3px 0; }
+  .feat-line { font-size: 13px; color: var(--gold); line-height: 1.8; }
+  .dock-wallet { font-size: 14px; margin: 8px 0; }
+  .dock-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .dock-gate { margin-top: 12px; font-size: 15px; color: var(--cyan); font-weight: bold; }
+  #screen-chart .panel, #screen-atlas .panel { max-width: 1240px; }
+</style>
+</head>
+<body>
+<canvas id="game-canvas"></canvas>
+
+<!-- In-flight HUD -->
+<div id="hud" class="hidden">
+  <div id="topbar">
+    <div id="bars">
+      <div class="bar-row"><span class="bar-label" id="bar-fuel-text">FUEL 85</span><div class="bar-track"><div class="bar-fill" id="bar-fuel" style="width:85%"></div></div><span class="bar-num"></span></div>
+      <div class="bar-row"><span class="bar-label" id="bar-hull-text">HULL 100</span><div class="bar-track"><div class="bar-fill" id="bar-hull" style="width:100%"></div></div><span class="bar-num"></span></div>
+      <div class="bar-row"><span class="bar-label" id="bar-shield-text">SHIELD 100</span><div class="bar-track"><div class="bar-fill" id="bar-shield" style="width:100%"></div></div><span class="bar-num"></span></div>
+      <div class="bar-row"><span class="bar-label" id="bar-bank-text">BANK Δv 0</span><div class="bar-track"><div class="bar-fill" id="bar-bank" style="width:0%"></div></div><span class="bar-num"></span></div>
+    </div>
+    <div id="clockbox">
+      <div id="hud-sol">SOL 1</div>
+      <div id="hud-clock">00:00</div>
+      <div id="hud-flare">FLARE FRONT —</div>
+      <div id="hud-storm">NEXT STORM —</div>
+    </div>
+    <div id="wallet">
+      <div id="hud-credits">220 cr</div>
+      <div id="hud-cargo">He-3 0 · Ti 0 · Xeno 0 · Ice 0 (0/40)</div>
+    </div>
+  </div>
+  <div id="hud-log"><div class="log-title">DISCOVERY LOG</div></div>
+  <div id="hud-card" class="hidden"></div>
+  <div id="hud-banner"><div id="hud-banner-title"></div><div id="hud-banner-sub"></div></div>
+  <div id="hud-scan" class="hidden"><div class="bar-track"><div id="hud-scan-bar" style="width:0%"></div></div><div id="hud-scan-text"></div></div>
+  <div id="hud-hint"></div>
+  <div id="hud-strip"></div>
+</div>
+
+<!-- Title screen -->
+<div id="screen-title" class="screen">
+  <div class="panel">
+    <h1>HELIO<span class="sun">FALL</span></h1>
+    <p class="tagline">Outrun a dying sun. The star Helios is collapsing — its flare front swallows the system planet by planet. Your only way out is gravity itself.</p>
+    <p class="numbers">24 PLANETS · 12 MOONS · 6 STATIONS · 48 ANOMALIES · 36 DISCOVERIES · 24 ORDERS · 18 FEATS · 60 MEDALS · 12 SYSTEMS</p>
+    <p class="numbers" style="color:#c58cff">SLINGSHOT RULE: dive into a planet's gravity ring to bank free Δv — fuel is for burns, gravity is free.</p>
+    <div class="systems">
+      <div>Slingshot Gravity</div><div>Fuel &amp; Burns</div>
+      <div>Flare Front</div><div>Solar Storms</div>
+      <div>Scanning</div><div>Mining &amp; Refining</div>
+      <div>Trade &amp; Orders</div><div>Anomalies &amp; Discovery Log</div>
+      <div>Ship Systems</div><div>Navigation Chart</div>
+      <div>Feats &amp; Medals</div><div>Mission Clock</div>
+    </div>
+    <div class="btn-row">
+      <button id="start" data-action="start">BEGIN THE EXODUS</button>
+      <button id="howto" data-action="howto" class="ghost">HOW TO FLY</button>
+    </div>
+    <p class="tagline">WASD / arrows thrust · SHIFT spend banked Δv · E scan · M mine · R refine ice · F dock · C chart · X atlas · P pause</p>
+    <p class="tagline" id="best-line"></p>
+  </div>
+</div>
+
+<!-- Help -->
+<div id="screen-help" class="screen hidden">
+  <div class="panel">
+    <h2>HOW TO FLY</h2>
+    <p class="report-sub"><b>MISSION BRIEFING.</b> Helios is dying. Its flare front expands from the star and swallows one world after another. You fly SS Heliofall, the last survey ship. Survey 12 worlds, carry their records to the Exodus Gate at 2500u, and get out. Fuel is scarce — but gravity is free: dive into a planet's ring, bank the delta-v, spend it with SHIFT. The front does not wait. Neither should you.</p>
+    <div class="keys">
+      <b>WASD / arrows</b> — thrust. Your ship drifts: burn early, coast, let gravity bend your path.<br>
+      <b>SHIFT</b> — spend banked Δv as a free boost. No fuel burned.<br>
+      <b>E</b> — scan the nearest world (2.4 s channel). Surveys pay credits and earn medals; a surveyed world reveals its 2 anomalies.<br>
+      <b>M (hold)</b> — mine the nearest planet's richest ore. Cargo holds 40 units.<br>
+      <b>R (hold)</b> — refine ice into fuel, 4 ice → 10 fuel. Your lifeline far from a station.<br>
+      <b>F</b> — dock at a station: buy fuel, repair, recharge, sell ore, take orders.<br>
+      <b>C</b> — Navigation Chart: the whole system, the flare front, storm warnings.<br>
+      <b>X</b> — Atlas: 24 planets, 48 anomalies, 36 discoveries.<br>
+      <b>G</b> — call a rescue tow when stranded (400 cr). <b>P</b> pause · <b>N</b> mute · <b>T</b> restart.<br><br>
+      The flare front expands from the star and swallows planets — survey a world before it is lost. Solar storms push your ship and drain shields. Dock at the <b>Exodus Gate</b> (2500u) with <b>12 worlds surveyed</b> to complete the mission.
+    </div>
+    <div class="btn-row"><button id="close-help" data-action="close-help">CLOSE</button></div>
+  </div>
+</div>
+
+<!-- Navigation chart -->
+<div id="screen-chart" class="screen hidden">
+  <div class="panel">
+    <canvas id="chart-canvas" width="1160" height="700"></canvas>
+    <div class="btn-row"><button id="close-chart" data-action="close-chart">CLOSE (C)</button></div>
+  </div>
+</div>
+
+<!-- Atlas -->
+<div id="screen-atlas" class="screen hidden">
+  <div class="panel"><div id="atlas-body"></div>
+    <div class="btn-row"><button id="close-atlas" data-action="close-atlas">CLOSE (X)</button></div>
+  </div>
+</div>
+
+<!-- Dock / trade -->
+<div id="screen-dock" class="screen hidden">
+  <div class="panel"><div id="dock-body"></div>
+    <div class="btn-row"><button id="close-dock" data-action="close-dock">UNDOCK (F)</button></div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div id="screen-pause" class="screen hidden">
+  <div class="panel"><div id="pause-body"></div></div>
+</div>
+
+<!-- Random space event -->
+<div id="screen-event" class="screen hidden">
+  <div class="panel" style="max-width:640px"><div id="event-body"></div></div>
+</div>
+
+<!-- Settlement report -->
+<div id="screen-report" class="screen hidden">
+  <div class="panel"><div id="report-body"></div></div>
+</div>
+
+<!-- Game over -->
+<div id="screen-gameover" class="screen hidden">
+  <div class="panel"><div id="gameover-body"></div></div>
+</div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
